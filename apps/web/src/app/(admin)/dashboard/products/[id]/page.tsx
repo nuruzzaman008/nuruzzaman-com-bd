@@ -1,9 +1,14 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ApiError } from '@nuruzzaman/contracts';
 
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { ProductEditor, type EditableProduct } from '@/features/dashboard/product-editor';
+import {
+  ProductCommerceManager,
+  type ProductDownloadAsset,
+} from '@/features/dashboard/product-commerce-manager';
 import { ProductPrices } from '@/features/dashboard/product-prices';
 import { sessionApi } from '@/lib/api/server';
 import { adminDictionary } from '@/lib/i18n/admin-page';
@@ -20,12 +25,18 @@ export default async function ProductEditPage(props: { params: Promise<{ id: str
   const { id } = await props.params;
 
   let product: EditableProduct;
+  let releases: ProductDownloadAsset[] = [];
 
   try {
-    const response = await sessionApi<{ data: EditableProduct }>(
-      `/admin/products/${encodeURIComponent(id)}`,
+    const [productResponse, releaseResponse] = await Promise.all([
+      sessionApi<{ data: EditableProduct }>(`/admin/products/${encodeURIComponent(id)}`),
+      sessionApi<{ data: ProductDownloadAsset[] }>('/admin/download-assets'),
+    ]);
+    product = productResponse.data;
+    const variantIds = new Set((product.all_variants ?? []).map((variant) => variant.id));
+    releases = releaseResponse.data.filter((release) =>
+      (release.variant_ids ?? []).some((variantId) => variantIds.has(variantId)),
     );
-    product = response.data;
   } catch (error) {
     if (error instanceof ApiError && (error.status === 404 || error.isForbidden)) {
       notFound();
@@ -44,14 +55,32 @@ export default async function ProductEditPage(props: { params: Promise<{ id: str
         ]}
       />
 
-      <h1 className="mt-4 text-[length:var(--step-h1)] font-bold text-navy" data-authored="true">
-        {product.name}
-      </h1>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[length:var(--step-h1)] font-bold text-navy" data-authored="true">
+          {product.name}
+        </h1>
+        <Link
+          href="/dashboard/products/new"
+          className="inline-flex min-h-11 items-center rounded-lg bg-blue px-5 font-semibold text-white hover:bg-navy"
+        >
+          {t.admin.products.newProduct}
+        </Link>
+      </div>
 
       {/* A course's price is set on the course itself. */}
       {product.type !== 'course' && product.all_variants?.length ? (
         <div className="mt-6">
           <ProductPrices productId={product.id} variants={product.all_variants} />
+        </div>
+      ) : null}
+
+      {product.type !== 'course' ? (
+        <div className="mt-6">
+          <ProductCommerceManager
+            productId={product.id}
+            variants={product.all_variants ?? []}
+            releases={releases}
+          />
         </div>
       ) : null}
 
