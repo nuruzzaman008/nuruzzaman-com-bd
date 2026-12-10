@@ -27,6 +27,7 @@ import {
   Signpost,
   TicketPercent,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -37,6 +38,7 @@ import { useSidebarCollapsed } from './admin-sidebar';
 /** One icon per menu entry, keyed like the dictionary's admin.nav labels. */
 const ICONS: Record<string, LucideIcon> = {
   whatsapp: MessageCircle,
+  wallets: Wallet,
   dashboard: LayoutDashboard,
   notifications: Bell,
   messages: MessagesSquare,
