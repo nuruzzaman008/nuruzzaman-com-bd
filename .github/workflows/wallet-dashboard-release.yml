@@ -1,0 +1,72 @@
+name: Wallet dashboard web artifact
+on:
+  push:
+    branches: [codex/restore-wallet-dashboard-20261210]
+
+permissions:
+  contents: read
+
+env:
+  NEXT_PUBLIC_SITE_URL: https://nuruzzaman.com.bd
+  NEXT_PUBLIC_API_BASE: /api/v1
+  NEXT_PUBLIC_SESSION_COOKIE: nuruzzaman_session
+  NEXT_PUBLIC_MEDIA_HOST: api.nuruzzaman.com.bd
+  INTERNAL_API_URL: https://api.nuruzzaman.com.bd/api/v1
+  NB_API_PROXY: https://api.nuruzzaman.com.bd
+  NEXT_PUBLIC_GOOGLE_LOGIN: '1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install and verify frontend
+        run: |
+          npm ci --include=dev --no-audit --no-fund
+          npm -w apps/web run test -- tests/unit/wallet-management.test.tsx tests/unit/license-binding.test.tsx tests/unit/admin-nav-link.test.tsx tests/unit/product-commerce-manager.test.tsx
+          npm run lint
+
+      - name: Build and verify the standalone web app
+        run: |
+          npm run build
+          printf '%s\n' "$GITHUB_SHA" > apps/web/.next/nb-commit
+          node infra/cpanel/verify-web-build.cjs "$GITHUB_WORKSPACE" "$NB_API_PROXY" "$GITHUB_SHA"
+          test -f 'apps/web/.next/standalone/apps/web/.next/server/app/(admin)/dashboard/wallets/page.js'
+          test -f 'apps/web/.next/standalone/apps/web/.next/server/app/(admin)/dashboard/products/[id]/page.js'
+
+      - name: Package cPanel web release
+        run: |
+          release="wallet-dashboard-$GITHUB_SHA"
+          stage="$RUNNER_TEMP/wallet-dashboard-release"
+          next="apps/web/.next"
+          mkdir -p "$stage/$release"
+          cp -a "$next/standalone/." "$stage/$release/"
+          mkdir -p "$stage/$release/.next" "$stage/$release/apps/web/.next"
+          cp -a "$next/nb-commit" "$stage/$release/.next/nb-commit"
+          cp -a "$next/static" "$stage/$release/apps/web/.next/"
+          cp -a apps/web/public "$stage/$release/apps/web/"
+          test -f "$stage/$release/apps/web/cache-handler.js"
+          test -f "$stage/$release/apps/web/.next/BUILD_ID"
+          test -d "$stage/$release/apps/web/.next/static"
+          test -d "$stage/$release/apps/web/public"
+          tar -czf "$RUNNER_TEMP/wallet-dashboard-web.tar.gz" -C "$stage" "$release"
+          cd "$RUNNER_TEMP"
+          sha256sum wallet-dashboard-web.tar.gz > wallet-dashboard-web.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wallet-dashboard-web
+          path: |
+            ${{ runner.temp }}/wallet-dashboard-web.tar.gz
+            ${{ runner.temp }}/wallet-dashboard-web.sha256
+          if-no-files-found: error
+          retention-days: 2
